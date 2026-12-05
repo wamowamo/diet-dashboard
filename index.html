@@ -497,6 +497,27 @@ body{color:var(--ink)!important;background:linear-gradient(180deg,#f7fbff,#edf7f
   .page.home-dashboard{padding-left:7px!important;padding-right:7px!important}.blue-summary-card{padding:8px}.blue-primary-grid{gap:6px}.blue-primary-metric{padding:10px 9px}.blue-weight-value strong{font-size:38px}.blue-fat-value strong{font-size:28px}.blue-mini-grid{gap:4px}.blue-mini{padding-left:2px;padding-right:2px}.blue-mini span{font-size:7.6px}.blue-mini b{font-size:13px}.blue-goals-grid{gap:5px}.blue-goal-card{padding:9px 8px}.blue-goal-title{font-size:12px}.blue-goal-row span{font-size:8.5px}.blue-goal-row b{font-size:12px}.blue-goal-row:first-of-type b{font-size:17px}.blue-goal-chip{font-size:8px;padding:4px 6px}
 }
 
+
+/* v29: graph tab only */
+[data-page="graph"] .graph-card{padding:12px 10px 11px;border-color:#d8e8f5}
+[data-page="graph"] .tabs button{font-size:clamp(10px,3vw,13px);padding:11px 1px}
+[data-page="graph"] .tabs button.active{color:#fff!important;background:#2188e6!important}
+[data-page="graph"] .legend{font-size:11px;gap:12px;margin:12px 2px 6px;color:#385478}
+[data-page="graph"] .graph-period{font-size:11px;color:#687e98;margin:0 2px 8px;line-height:1.5}
+[data-page="graph"] #chartSvg{width:100%;height:auto;max-height:none;display:block;overflow:visible}
+[data-page="graph"] .change-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-top:10px}
+[data-page="graph"] .change{min-width:0;padding:10px 1px;border-radius:11px}
+[data-page="graph"] .change span{display:block;font-size:10px;white-space:nowrap;color:#667b96}
+[data-page="graph"] .change b{font-size:clamp(11px,3.8vw,19px);white-space:nowrap;letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:#17315e}
+[data-page="graph"] .graph-goals{margin-top:10px;padding:12px;border-color:#d8e8f5}
+[data-page="graph"] .graph-goals h3{font-size:15px;color:#17365f;margin:0 0 9px}
+[data-page="graph"] .graph-goal-line{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 8px;padding:10px 8px;background:#f0f7ff;border-radius:10px;margin:6px 0;min-width:0}
+[data-page="graph"] .graph-goal-label{font-size:13px;font-weight:900;color:#17365f;white-space:nowrap}
+[data-page="graph"] .graph-goal-info{text-align:right;min-width:0;font-size:11px;color:#526984;line-height:1.6}
+[data-page="graph"] .graph-goal-info b{color:#17365f;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+[data-page="graph"] .graph-goal-info span{display:block;white-space:nowrap}
+[data-page="graph"] .graph-goals .note{font-size:10px;margin:7px 1px 0;color:#71829a}
+
 </style>
 </head>
 <body>
@@ -627,13 +648,21 @@ body{color:var(--ink)!important;background:linear-gradient(180deg,#f7fbff,#edf7f
           <button type="button" data-range="all">全期間</button>
         </div>
         <div class="legend"><span><i></i>実測体重</span><span><i class="plan"></i>予定体重</span></div>
-        <p class="note" style="margin:0 0 6px">期間を切り替えると、直近の実測と未来の予定を同じグラフで確認できます。</p>
-        <svg id="chartSvg" class="chart" viewBox="0 0 760 350" role="img" aria-label="体重グラフ"></svg>
+        <p class="graph-period" id="graphPeriod">実測を中心に、直近の予定も表示します。</p>
+        <svg id="chartSvg" class="chart" viewBox="0 0 340 270" role="img" aria-label="実測体重と予定体重のグラフ"></svg>
         <div class="change-grid">
           <div class="change"><span>開始</span><b id="graphStart">—</b></div>
           <div class="change"><span>現在</span><b id="graphNow">—</b></div>
           <div class="change"><span>変化</span><b id="graphChange">—</b></div>
+          <div class="change"><span>予定差</span><b id="graphGap">—</b></div>
         </div>
+        <p class="graph-period" id="graphSummaryNote" style="margin:8px 2px 0">開始＝表示範囲の最初の記録／予定差＝最新記録日の予定との差</p>
+      </section>
+      <section class="card graph-goals">
+        <h3>⚑ 目標まで</h3>
+        <div class="graph-goal-line"><div class="graph-goal-label" id="graphGoal1Title">第1目標</div><div class="graph-goal-info"><b id="graphGoal1Remain">—</b><span id="graphGoal1Forecast">予想到達 —</span></div></div>
+        <div class="graph-goal-line"><div class="graph-goal-label" id="graphGoal2Title">第2目標</div><div class="graph-goal-info"><b id="graphGoal2Remain">—</b><span id="graphGoal2Forecast">予想到達 —</span></div></div>
+        <p class="note">※予想は直近7日間の平均増減率から算出</p>
       </section>
     </section>
 
@@ -1200,99 +1229,93 @@ body{color:var(--ink)!important;background:linear-gradient(180deg,#f7fbff,#edf7f
 
   function drawGraph(){
     if(!data) return;
-    const actual0=data.chart.actual||[];
-    const target0=(data.chart.target||[]).map(p=>({date:p.date,weight:plannedWeightAtDate(p.date)??p.weight}));
-    if(!actual0.length){$('chartSvg').innerHTML='<text x="380" y="180" text-anchor="middle">データがありません</text>';return}
-
-    const parse=iso=>new Date(iso+'T00:00:00').getTime();
-    const addDays=(iso,days)=>{const d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+days);return d.getTime()};
-    const latestDate=actual0[actual0.length-1].date;
-    const latestT=parse(latestDate);
-    const planStartT=parse(data.goals.startDate);
-    const goal2T=parse(data.goals.goal2Date);
-
-    // Range buttons represent the total visible window. Roughly 1/3 is recent
-    // history and 2/3 is future plan, so the target curve remains useful even
-    // while only a short amount of actual data has accumulated.
-    const rangeDays={ '1m':31, '3m':92, '6m':183, '1y':365 };
-    let minT,maxT;
-    if(graphRange==='all'){
-      minT=planStartT;
-      maxT=goal2T;
-    }else{
-      const days=rangeDays[graphRange]||92;
-      const pastDays=Math.max(7,Math.round(days/3));
-      const futureDays=days-pastDays;
-      minT=Math.max(planStartT,addDays(latestDate,-pastDays));
-      maxT=Math.min(goal2T,addDays(latestDate,futureDays));
-      if(maxT<=minT) maxT=Math.min(goal2T,minT+86400000);
-    }
-
-    const actual=actual0.filter(p=>{const t=parse(p.date);return t>=minT&&t<=maxT});
-    const target=target0.filter(p=>{const t=parse(p.date);return t>=minT&&t<=maxT});
-    const vals=[...actual,...target].map(p=>Number(p.weight)).filter(Number.isFinite);
-    if(!vals.length){$('chartSvg').innerHTML='<text x="380" y="180" text-anchor="middle">データがありません</text>';return}
-
-    // Auto-zoom the Y axis. A fixed 5kg grid made short ranges look flatter
-    // than they really are, so use a proportional margin while keeping context.
-    const rawMin=Math.min(...vals), rawMax=Math.max(...vals);
-    const rawSpan=Math.max(0.8,rawMax-rawMin);
-    const pad=Math.max(0.4,rawSpan*0.14);
-    const minV=Math.max(0,rawMin-pad), maxV=rawMax+pad;
-    const yDecimals=(maxV-minV)<8?1:0;
-
-    const W=760,H=350,m={l:50,r:20,t:24,b:42},iw=W-m.l-m.r,ih=H-m.t-m.b;
-    const x=d=>m.l+((parse(d)-minT)/(maxT-minT||1))*iw;
-    const y=v=>m.t+(1-(Number(v)-minV)/(maxV-minV||1))*ih;
-    const path=a=>a.map((p,i)=>`${i?'L':'M'}${x(p.date).toFixed(1)},${y(p.weight).toFixed(1)}`).join(' ');
-    let h='';
-
-    // Shade the future side and mark the latest recorded day as "current".
-    if(latestT>=minT&&latestT<=maxT){
-      const nowX=x(latestDate);
-      h+=`<rect x="${nowX}" y="${m.t}" width="${Math.max(0,W-m.r-nowX)}" height="${ih}" fill="#faf8ff"/>`;
-    }
-    for(let i=0;i<=5;i++){
-      const v=minV+(maxV-minV)*i/5,yy=y(v);
-      h+=`<line x1="${m.l}" y1="${yy}" x2="${W-m.r}" y2="${yy}" stroke="#e8e6f2"/><text x="${m.l-8}" y="${yy+4}" text-anchor="end" fill="#655f7b" font-size="12">${v.toFixed(yDecimals)}</text>`;
-    }
-    for(let i=0;i<=5;i++){
-      const t=minT+(maxT-minT)*i/5,d=new Date(t),xx=m.l+(t-minT)/(maxT-minT||1)*iw;
-      h+=`<line x1="${xx}" y1="${m.t}" x2="${xx}" y2="${H-m.b}" stroke="#f1eff8"/><text x="${xx}" y="${H-14}" text-anchor="middle" fill="#655f7b" font-size="11">${d.getFullYear()}/${d.getMonth()+1}</text>`;
-    }
-    h+=`<text x="8" y="${m.t+3}" font-size="11" fill="#655f7b">(kg)</text>`;
-
-    if(target.length) h+=`<path d="${path(target)}" fill="none" stroke="#ff5791" stroke-width="2.8" stroke-dasharray="7 6" stroke-linecap="round" stroke-linejoin="round"/>`;
-    if(actual.length){
-      h+=`<path d="${path(actual)}" fill="none" stroke="#6846df" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
-      h+=actual.map(p=>`<circle cx="${x(p.date)}" cy="${y(p.weight)}" r="4" fill="#6846df"/>`).join('');
-    }
-
-    if(latestT>=minT&&latestT<=maxT){
-      const nowX=x(latestDate);
-      h+=`<line x1="${nowX}" y1="${m.t}" x2="${nowX}" y2="${H-m.b}" stroke="#8b80ad" stroke-width="1.5" stroke-dasharray="4 5"/>`;
-      h+=`<rect x="${Math.max(m.l,Math.min(W-m.r-52,nowX-26))}" y="${m.t+5}" width="52" height="22" rx="11" fill="#f0ecfb"/><text x="${Math.max(m.l+26,Math.min(W-m.r-26,nowX))}" y="${m.t+20}" text-anchor="middle" fill="#65518f" font-size="11" font-weight="800">現在</text>`;
-    }
-
-    // Milestone markers make the curvature and the two-stage goal easier to read.
-    const milestones=[
-      {date:data.goals.goal1Date,weight:data.goals.goal1Weight,label:'80kg目標'},
-      {date:data.goals.goal2Date,weight:data.goals.goal2Weight,label:'60kg目標'}
-    ];
-    milestones.forEach(g=>{
-      const t=parse(g.date);if(t<minT||t>maxT)return;
-      const gx=x(g.date),gy=y(g.weight);
-      h+=`<circle cx="${gx}" cy="${gy}" r="6" fill="#ff5791" stroke="white" stroke-width="2"/>`;
-      h+=`<text x="${Math.max(m.l+34,Math.min(W-m.r-34,gx))}" y="${Math.max(m.t+42,gy-10)}" text-anchor="middle" fill="#c9336b" font-size="11" font-weight="800">${g.label}</text>`;
+    const el=$('chartSvg');
+    const W=Math.max(230,Math.round(el.getBoundingClientRect().width)||340);
+    const H=Math.max(268,Math.min(360,Math.round(W*.78)));
+    const m={l:35,r:13,t:25,b:30},iw=W-m.l-m.r,ih=H-m.t-m.b;
+    el.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    const goals=data.goals||{};
+    // Reuse the existing forecast, without changing the home page or calculation.
+    [1,2].forEach(i=>{
+      const w=goals[`goal${i}Weight`],d=goals[`goal${i}Date`];
+      const f=forecastForGoal(w,d);
+      $('graphGoal'+i+'Title').textContent=hasValue(w)?`${Number(w)}kgまで`:`第${i}目標`;
+      $('graphGoal'+i+'Remain').textContent=hasValue(data.current?.weight)&&Number.isFinite(f.remaining)?(f.state==='achieved'?'達成済み':`あと ${f.remaining.toFixed(2)}kg`):'—';
+      $('graphGoal'+i+'Forecast').textContent=!hasValue(data.current?.weight)?'予想到達 —':f.state==='achieved'?'目標到達済み':`予想到達 ${f.forecast?fmtForecastDate(f.forecast):'算出不可'}`;
     });
-
-    $('chartSvg').innerHTML=h;
-    const visibleActual=actual.length?actual:actual0;
-    $('graphStart').textContent=kg(visibleActual[0]?.weight,1);
-    $('graphNow').textContent=kg(actual0[actual0.length-1]?.weight,1);
-    const ch=Number(actual0[actual0.length-1]?.weight)-Number(visibleActual[0]?.weight);
-    $('graphChange').textContent=Number.isFinite(ch)?`${ch>0?'+':''}${ch.toFixed(1)}kg`:'—';
-    $('graphChange').className=ch<0?'good':ch>0?'bad':'';
+    const actual0=(data.chart?.actual||[]).filter(p=>dateUtcDay(p.date)!==null&&hasValue(p.weight)).map(p=>({date:p.date,day:dateUtcDay(p.date),weight:Number(p.weight)})).sort((a,b)=>a.day-b.day);
+    if(!actual0.length){
+      el.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="13" fill="#71809a">データがありません</text>`;
+      ['graphStart','graphNow','graphChange','graphGap'].forEach(id=>{$(id).textContent='—';$(id).className=''});
+      $('graphPeriod').textContent='体重を記録するとグラフが表示されます。';return;
+    }
+    const first=actual0[0],last=actual0[actual0.length-1],latest=last.day;
+    const goalEnd=dateUtcDay(goals.goal2Date),planStart=dateUtcDay(goals.startDate);
+    // Use ~80% of the chosen span for past data and ~20% for the plan.
+    // Shrink the future window if the actual history is shorter than the range.
+    // All = all recorded history, plus a short future segment (not the entire distant plan).
+    const rangeDays={'1m':31,'3m':92,'6m':183,'1y':365};
+    const selectedPast=graphRange==='all'?latest-first.day:Math.round((rangeDays[graphRange]||92)*.8);
+    let minDay=Math.max(first.day,latest-selectedPast);
+    const actual=actual0.filter(p=>p.day>=minDay&&p.day<=latest);
+    minDay=actual[0].day;
+    const pastSpan=latest-minDay;
+    const futureDays=Math.max(0,Math.min(Math.floor(pastSpan/4),goalEnd===null?0:goalEnd-latest));
+    let maxDay=latest+futureDays;
+    // One record: show a point, without inventing history or a future observation.
+    if(maxDay===minDay){minDay-=1;maxDay+=1;}
+    const iso=day=>new Date(day*86400000).toISOString().slice(0,10);
+    const target=[];
+    if(planStart!==null&&goalEnd!==null){
+      for(let day=Math.max(minDay,planStart);day<=Math.min(maxDay,goalEnd);day++){
+        const w=plannedWeightAtDate(iso(day));if(hasValue(w))target.push({day,weight:Number(w)});
+      }
+    }
+    const vals=[...actual,...target].map(p=>p.weight);
+    const lo=Math.min(...vals),hi=Math.max(...vals),span=Math.max(.8,hi-lo);
+    const pad=Math.max(.35,span*.09),desired=(hi-lo+2*pad)/5;
+    const power=Math.pow(10,Math.floor(Math.log10(desired)));
+    const step=[1,2,2.5,5,10].map(v=>v*power).find(v=>v>=desired)||10*power;
+    const minV=Math.max(0,Math.floor((lo-pad)/step)*step),maxV=Math.ceil((hi+pad)/step)*step;
+    const decimals=step<1?Math.min(2,Math.ceil(-Math.log10(step))+1):Number.isInteger(step)?0:1;
+    const x=day=>m.l+(day-minDay)/(maxDay-minDay)*iw;
+    const y=v=>m.t+(1-(v-minV)/(maxV-minV||1))*ih;
+    const path=a=>a.map((p,i)=>`${i?'L':'M'}${x(p.day).toFixed(2)},${y(p.weight).toFixed(2)}`).join(' ');
+    const nowX=x(latest),bottom=H-m.b,right=W-m.r;
+    let h=`<defs><linearGradient id="graphActualArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2188e6" stop-opacity=".12"/><stop offset="1" stop-color="#2188e6" stop-opacity=".015"/></linearGradient></defs>`;
+    if(futureDays>0)h+=`<rect x="${nowX}" y="${m.t}" width="${right-nowX}" height="${ih}" fill="#f2f7fc"/>`;
+    const count=Math.round((maxV-minV)/step);
+    for(let i=0;i<=count;i++){
+      const v=minV+i*step,yy=y(v);
+      h+=`<line x1="${m.l}" x2="${right}" y1="${yy}" y2="${yy}" stroke="#e3edf5"/><text x="${m.l-6}" y="${yy+3.5}" text-anchor="end" fill="#647b95" font-size="10">${v.toFixed(decimals)}</text>`;
+    }
+    h+=`<text x="${m.l-4}" y="12" text-anchor="end" font-size="10" fill="#647b95">kg</text>`;
+    // Actual calendar dates, not repeated year/month labels.
+    const intervals=W<310?3:4, ticks=[...new Set(Array.from({length:intervals+1},(_,i)=>Math.round(minDay+(maxDay-minDay)*i/intervals)))];
+    ticks.forEach((day,i)=>{
+      const xx=x(day),d=new Date(day*86400000),label=`${d.getUTCMonth()+1}/${d.getUTCDate()}`;
+      const anchor=i===0?'start':i===ticks.length-1?'end':'middle';
+      h+=`<line x1="${xx}" x2="${xx}" y1="${m.t}" y2="${bottom}" stroke="#eaf0f6"/><text x="${xx}" y="${H-9}" text-anchor="${anchor}" font-size="10" fill="#647b95">${label}</text>`;
+    });
+    if(actual.length>1)h+=`<path d="${path(actual)} L${nowX},${bottom} L${x(actual[0].day)},${bottom} Z" fill="url(#graphActualArea)"/>`;
+    if(target.length>1)h+=`<path d="${path(target)}" fill="none" stroke="#f26084" stroke-width="1.6" stroke-dasharray="5 4" stroke-linecap="round"/>`;
+    if(actual.length>1)h+=`<path d="${path(actual)}" fill="none" stroke="#167fe5" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const dotEvery=Math.max(1,Math.ceil(actual.length/(iw/6)));
+    h+=actual.filter((p,i)=>i%dotEvery===0||i===actual.length-1).map((p,i)=>`<circle cx="${x(p.day)}" cy="${y(p.weight)}" r="${p===last?3.7:2.3}" fill="#167fe5"${p===last?' stroke="#fff" stroke-width="1.2"':''}><title>${p.date} ${p.weight.toFixed(1)}kg</title></circle>`).join('');
+    if(futureDays>0){
+      const tx=Math.max(m.l+18,Math.min(right-18,nowX));
+      h+=`<line x1="${nowX}" x2="${nowX}" y1="${m.t}" y2="${bottom}" stroke="#8ea6c0" stroke-dasharray="3 4"/><rect x="${tx-19}" y="5" width="38" height="17" rx="8" fill="#e8f2fc"/><text x="${tx}" y="17" text-anchor="middle" font-size="10" fill="#345f88" font-weight="700">現在</text>`;
+    }
+    el.innerHTML=h;
+    const fmt=v=>v===null||!Number.isFinite(v)?'—':`${v>0?'+':''}${v.toFixed(1)}kg`;
+    $('graphStart').textContent=kg(actual[0].weight,1).replace(' ','');
+    $('graphNow').textContent=kg(last.weight,1).replace(' ','');
+    const ch=last.weight-actual[0].weight;
+    $('graphChange').textContent=fmt(ch);$('graphChange').className=ch<0?'good':ch>0?'bad':'';
+    const planned=plannedWeightAtDate(last.date);
+    const gap=hasValue(planned)?last.weight-Number(planned):null;
+    $('graphGap').textContent=fmt(gap);$('graphGap').className=gap===null?'':gap<0?'good':gap>0?'bad':'';
+    $('graphPeriod').textContent=`実測 ${fmtForecastDate(actual[0].date)}〜${fmtForecastDate(last.date)}${futureDays>0?` ／ 予定 〜${fmtForecastDate(iso(maxDay))}`:''}`;
   }
 
   function exportCsv(){
@@ -1323,6 +1346,7 @@ body{color:var(--ink)!important;background:linear-gradient(180deg,#f7fbff,#edf7f
   $('authConfirm').addEventListener('click',finishAuth); $('authCancel').addEventListener('click',cancelAuth);
   $('graphTabs').addEventListener('click',e=>{const b=e.target.closest('[data-range]');if(!b)return;graphRange=b.dataset.range;document.querySelectorAll('[data-range]').forEach(x=>x.classList.toggle('active',x===b));drawGraph()});
   $('homeGraphSelect').addEventListener('change',e=>{homeGraphRange=e.target.value;drawHomeGraph()});
+  window.addEventListener('resize',()=>{if(page==='graph')drawGraph()});
 
 
   const initial=(location.hash||'#home').slice(1); if(titles[initial]) page=initial;
